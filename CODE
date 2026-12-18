@@ -1,0 +1,283 @@
+import javax.swing.*;
+import java.awt.*;
+import java.util.*;
+import java.util.List;
+
+public class Main extends JFrame {
+
+    private JTextArea newsInput;
+    private JLabel resultLabel;
+    private JLabel scoreLabel;
+
+    private final Set<String> stopWords = new HashSet<>(
+        Arrays.asList("the", "is", "a", "an", "and", "of",
+        "to", "in", "for", "on", "with", "this", "that",
+        "was", "are", "it", "by", "as", "from", "has")
+    );
+
+    private final List<String> realNews = Arrays.asList(
+        "government announced new education policy for schools",
+        "scientists published research in a scientific journal",
+        "central bank released official economic report",
+        "weather department issued rainfall warning",
+        "university researchers conducted a scientific study",
+        "official health department released public health guidelines",
+        "parliament discussed new development policy",
+        "space agency successfully launched research satellite"
+    );
+
+    private final List<String> fakeNews = Arrays.asList(
+        "miracle drink cures every disease overnight",
+        "celebrity discovered secret method to become immortal",
+        "government secretly gives free money to everyone",
+        "shocking secret medicine makes people live forever",
+        "aliens secretly control every government",
+        "magic food guarantees instant weight loss",
+        "secret formula cures all illnesses immediately",
+        "famous actor claims impossible supernatural powers"
+    );
+
+    public Main() {
+        setTitle("Fake News Detection System");
+        setSize(650, 500);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLocationRelativeTo(null);
+
+        JPanel panel = new JPanel();
+        panel.setLayout(new BorderLayout(10, 10));
+        panel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+
+        JLabel heading = new JLabel(
+            "FAKE NEWS DETECTION SYSTEM",
+            SwingConstants.CENTER
+        );
+        heading.setFont(new Font("Arial", Font.BOLD, 23));
+
+        newsInput = new JTextArea(10, 40);
+        newsInput.setLineWrap(true);
+        newsInput.setWrapStyleWord(true);
+        newsInput.setFont(new Font("Arial", Font.PLAIN, 15));
+
+        JScrollPane scrollPane = new JScrollPane(newsInput);
+
+        JButton analyzeButton = new JButton("Analyze News");
+        JButton clearButton = new JButton("Clear");
+
+        resultLabel = new JLabel(
+            "Prediction will appear here",
+            SwingConstants.CENTER
+        );
+
+        resultLabel.setFont(new Font("Arial", Font.BOLD, 20));
+
+        scoreLabel = new JLabel("", SwingConstants.CENTER);
+
+        JPanel buttons = new JPanel();
+        buttons.add(analyzeButton);
+        buttons.add(clearButton);
+
+        JPanel bottom = new JPanel(new GridLayout(2, 1, 5, 5));
+        bottom.add(resultLabel);
+        bottom.add(scoreLabel);
+
+        panel.add(heading, BorderLayout.NORTH);
+        panel.add(scrollPane, BorderLayout.CENTER);
+        panel.add(buttons, BorderLayout.SOUTH);
+
+        add(panel, BorderLayout.CENTER);
+        add(bottom, BorderLayout.SOUTH);
+
+        analyzeButton.addActionListener(e -> analyzeNews());
+
+        clearButton.addActionListener(e -> {
+            newsInput.setText("");
+            resultLabel.setText("Prediction will appear here");
+            scoreLabel.setText("");
+            resultLabel.setForeground(Color.BLACK);
+        });
+    }
+
+    // Text preprocessing
+    private List<String> preprocess(String text) {
+
+        text = text.toLowerCase();
+        text = text.replaceAll("[^a-z ]", " ");
+
+        List<String> words = new ArrayList<>();
+
+        for (String word : text.split("\\s+")) {
+            if (word.length() > 2 && !stopWords.contains(word)) {
+                words.add(word);
+            }
+        }
+
+        return words;
+    }
+
+    // Calculate TF-IDF vector
+    private Map<String, Double> calculateTfIdf(
+        String document, List<String> documents) {
+
+        List<String> words = preprocess(document);
+
+        Map<String, Integer> frequency = new HashMap<>();
+
+        for (String word : words) {
+            frequency.put(word, frequency.getOrDefault(word, 0) + 1);
+        }
+
+        Map<String, Double> vector = new HashMap<>();
+
+        for (String word : frequency.keySet()) {
+
+            int tf = frequency.get(word);
+
+            int documentFrequency = 0;
+
+            for (String doc : documents) {
+                if (preprocess(doc).contains(word)) {
+                    documentFrequency++;
+                }
+            }
+
+            double idf = Math.log(
+                (documents.size() + 1.0) /
+                (documentFrequency + 1.0)
+            ) + 1.0;
+
+            vector.put(word, (tf / (double) words.size()) * idf);
+        }
+
+        return vector;
+    }
+
+    // Create class centroid
+    private Map<String, Double> calculateCentroid(
+        List<String> documents, List<String> allDocuments) {
+
+        Map<String, Double> centroid = new HashMap<>();
+
+        for (String doc : documents) {
+
+            Map<String, Double> vector =
+                calculateTfIdf(doc, allDocuments);
+
+            for (String word : vector.keySet()) {
+                centroid.put(
+                    word,
+                    centroid.getOrDefault(word, 0.0)
+                    + vector.get(word)
+                );
+            }
+        }
+
+        for (String word : centroid.keySet()) {
+            centroid.put(word, centroid.get(word) / documents.size());
+        }
+
+        return centroid;
+    }
+
+    // Cosine similarity
+    private double cosineSimilarity(
+        Map<String, Double> a,
+        Map<String, Double> b) {
+
+        double dot = 0;
+        double normA = 0;
+        double normB = 0;
+
+        Set<String> words = new HashSet<>();
+        words.addAll(a.keySet());
+        words.addAll(b.keySet());
+
+        for (String word : words) {
+            double x = a.getOrDefault(word, 0.0);
+            double y = b.getOrDefault(word, 0.0);
+
+            dot += x * y;
+            normA += x * x;
+            normB += y * y;
+        }
+
+        if (normA == 0 || normB == 0) {
+            return 0;
+        }
+
+        return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+    }
+
+    // News analysis
+    private void analyzeNews() {
+
+        String input = newsInput.getText().trim();
+
+        if (input.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                this, "Please enter news content!"
+            );
+            return;
+        }
+
+        List<String> allDocuments = new ArrayList<>();
+        allDocuments.addAll(realNews);
+        allDocuments.addAll(fakeNews);
+
+        Map<String, Double> inputVector =
+            calculateTfIdf(input, allDocuments);
+
+        if (inputVector.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                this, "Please enter meaningful news content."
+            );
+            return;
+        }
+
+        Map<String, Double> realCentroid =
+            calculateCentroid(realNews, allDocuments);
+
+        Map<String, Double> fakeCentroid =
+            calculateCentroid(fakeNews, allDocuments);
+
+        double realScore =
+            cosineSimilarity(inputVector, realCentroid);
+
+        double fakeScore =
+            cosineSimilarity(inputVector, fakeCentroid);
+
+        if (realScore == 0 && fakeScore == 0) {
+            resultLabel.setText("INSUFFICIENT MATCH");
+            scoreLabel.setText(
+                "No similarity with the sample training data."
+            );
+            resultLabel.setForeground(Color.ORANGE.darker());
+            return;
+        }
+
+        double total = realScore + fakeScore;
+
+        double confidence = Math.max(realScore, fakeScore)
+                / total * 100;
+
+        if (realScore > fakeScore) {
+            resultLabel.setText("RESULT: LIKELY REAL");
+            resultLabel.setForeground(new Color(0, 130, 0));
+        } else {
+            resultLabel.setText("RESULT: LIKELY FAKE");
+            resultLabel.setForeground(Color.RED);
+        }
+
+        scoreLabel.setText(String.format(
+            "Similarity-based prediction score: %.2f%%",
+            confidence
+        ));
+    }
+
+    public static void main(String[] args) {
+
+        SwingUtilities.invokeLater(() -> {
+            Main app = new Main();
+            app.setVisible(true);
+        });
+    }
+}
